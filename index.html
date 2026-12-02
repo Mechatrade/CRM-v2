@@ -3277,17 +3277,17 @@ function salesPersonQuotesPanel(quotes, title, sub, opts={}){
     <div class="card-h"><h3>${esc(title)}</h3><div class="spacer"></div>
       <span class="eyebrow">${esc(sub)}</span></div>
     ${list.length ? `<div class="tbl-wrap"><table>
-      <thead><tr><th>Sales Person</th><th>ID</th><th class="num">Quotations</th><th class="num">Pending</th>
-        <th class="num">Approved</th><th class="num">Declined</th>${opts.showOps?`<th class="num">By Sales Ops</th>`:""}<th class="num">Total value</th></tr></thead>
+      <thead><tr><th>Sales Person</th><th>ID</th><th style="text-align:center">Quotations</th><th style="text-align:center">Pending</th>
+        <th style="text-align:center">Approved</th><th style="text-align:center">Declined</th>${opts.showOps?`<th style="text-align:center">By Sales Ops</th>`:""}<th style="text-align:center">Total value</th></tr></thead>
       <tbody>${list.map(o=>`<tr>
         <td><strong>${esc(o.name || "No Sales Person set")}</strong></td>
         <td class="mono" style="font-size:12px">${esc(salesPersonId(o.name)
             || Array.from(state.users.values()).find(u=>String(u.displayName||"").trim().toLowerCase()===o.name.trim().toLowerCase())?.loginName
             || "—")}</td>
-        <td class="num">${o.n}</td><td class="num">${o.pending}</td>
-        <td class="num">${o.won}</td><td class="num">${o.lost}</td>
-        ${opts.showOps?`<td class="num">${o.byOps}</td>`:""}
-        <td class="num">${money(o.value)}</td></tr>`).join("")}</tbody>
+        <td style="text-align:center">${o.n}</td><td style="text-align:center">${o.pending}</td>
+        <td style="text-align:center">${o.won}</td><td style="text-align:center">${o.lost}</td>
+        ${opts.showOps?`<td style="text-align:center">${o.byOps}</td>`:""}
+        <td style="text-align:center">${money(o.value)}</td></tr>`).join("")}</tbody>
     </table></div>` : `<div class="empty"><strong>No quotations yet</strong>Quotations you raise will be listed here per Sales Person.</div>`}
   </div>`;
 }
