@@ -1668,6 +1668,69 @@ function sparklineChart(points, opts={}){
 }
 /* A card wrapper around sparklineChart(), matching the app's existing
    .card styling — the standard way any dashboard trend gets shown. */
+/* Quotations by month — what was sent out and what was won, side by side.
+   Plain bars, one pair per month, value on top and the count underneath. */
+function quotationBarsCard(quotes, subtitle){
+  const months = lastMonths(6).map(m=>{
+    const issued   = quotes.filter(q=>{ const x = toDate(q.issueDate) || toDate(q.createdAt); return x && x>=m.from && x<m.to; });
+    const approved = quotes.filter(q=>{ const x = toDate(q.approvedAt); return q.status==="Approved" && x && x>=m.from && x<m.to; });
+    const sum = a=>a.reduce((t,q)=>t+Number(q.total||0),0);
+    return { label:m.label, iN:issued.length, iV:sum(issued), aN:approved.length, aV:sum(approved) };
+  });
+  const max = Math.max(...months.map(m=>Math.max(m.iV,m.aV)), 1);
+  const bar = (v, color)=>`<div style="width:22px;height:${Math.max(v/max*120, v>0?3:0)}px;background:${color};border-radius:3px 3px 0 0"></div>`;
+  return `<div class="card">
+    <div class="card-h"><h3>Quotations by month</h3><div class="spacer"></div>
+      <span class="eyebrow">${esc(subtitle)}</span></div>
+    <div style="display:flex;gap:16px;padding:6px 16px 0;font-size:11.5px;color:var(--muted)">
+      <span><span style="display:inline-block;width:10px;height:10px;background:var(--info);border-radius:2px;margin-right:5px"></span>Sent</span>
+      <span><span style="display:inline-block;width:10px;height:10px;background:var(--accent);border-radius:2px;margin-right:5px"></span>Approved</span>
+    </div>
+    <div style="display:flex;justify-content:space-around;align-items:flex-end;padding:10px 16px 14px;min-height:190px">
+      ${months.map(m=>`<div style="display:flex;flex-direction:column;align-items:center;gap:4px" title="${esc(m.label)}: ${m.iN} sent (${money(m.iV)}), ${m.aN} approved (${money(m.aV)})">
+        <div style="font-size:10.5px;color:var(--muted);font-family:var(--mono);white-space:nowrap">${m.iV?shortMoney(m.iV):"—"} · ${m.aV?shortMoney(m.aV):"—"}</div>
+        <div style="display:flex;align-items:flex-end;gap:4px;height:120px">${bar(m.iV,"var(--info)")}${bar(m.aV,"var(--accent)")}</div>
+        <div style="font-size:12px;font-weight:600">${esc(m.label)}</div>
+        <div style="font-size:10.5px;color:var(--muted)">${m.iN} sent · ${m.aN} won</div>
+      </div>`).join("")}
+    </div>
+  </div>`;
+}
+/* Account standing — how the accounts divide across the Account Status
+   stages, as a donut with the count in the middle and a legend beside it. */
+function accountStandingCard(accts, subtitle){
+  const stages = Object.keys(ACCOUNT_STATUS_GUIDE);
+  const palette = ["#5aa9e6","#e8833a","#7bc67e","#e0b84a","#c06c84","#8a8fa8","#4fb3b3","#9b7fd1"];
+  const counts = stages.map(t=>accts.filter(a=>a.type===t).length);
+  const other = accts.length - counts.reduce((a,b)=>a+b,0);   // type not in the guide
+  const items = stages.map((t,i)=>({ t, n:counts[i], c:palette[i%palette.length], e:ACCOUNT_STATUS_GUIDE[t].emoji }));
+  if (other > 0) items.push({ t:"Other", n:other, c:"#6b7280", e:"•" });
+  const total = items.reduce((a,b)=>a+b.n,0);
+  let acc = 0;
+  const grad = total ? items.filter(i=>i.n>0).map(i=>{
+    const from = acc/total*100; acc += i.n; const to = acc/total*100;
+    return `${i.c} ${from}% ${to}%`; }).join(", ") : "var(--line) 0 100%";
+  return `<div class="card">
+    <div class="card-h"><h3>Account standing</h3><div class="spacer"></div>
+      <span class="eyebrow">${esc(subtitle)}</span></div>
+    <div style="display:flex;align-items:center;gap:22px;padding:14px 18px 18px;flex-wrap:wrap">
+      <div style="position:relative;width:150px;height:150px;border-radius:50%;background:conic-gradient(${grad});flex:none">
+        <div style="position:absolute;inset:26px;border-radius:50%;background:var(--card, #0f1d2e);display:flex;flex-direction:column;align-items:center;justify-content:center">
+          <div style="font-size:26px;font-weight:700;font-family:var(--mono)">${total}</div>
+          <div style="font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">accounts</div>
+        </div>
+      </div>
+      <div style="flex:1;min-width:160px;display:grid;gap:7px">
+        ${items.map(i=>`<div style="display:flex;align-items:center;gap:8px;font-size:12.5px">
+          <span style="width:10px;height:10px;border-radius:2px;background:${i.c};flex:none"></span>
+          <span style="flex:1">${i.e} ${esc(i.t)}</span>
+          <span style="font-family:var(--mono)">${i.n}</span>
+          <span style="width:40px;text-align:right;color:var(--muted);font-size:11.5px">${total?Math.round(i.n/total*100):0}%</span>
+        </div>`).join("")}
+      </div>
+    </div>
+  </div>`;
+}
 function chartCard(title, subtitle, points, opts){
   return `<div class="card">
     <div class="card-h"><h3>${esc(title)}</h3><div class="spacer"></div>
@@ -5056,7 +5119,13 @@ function viewBDDashboard(scope="dept"){
   }));
 
   return `
-  ${chartCard("New accounts trend", `last 6 months${scope==="mine"?" · you":""}`, trend, {color:"var(--info)", valueFmt:n=>String(n)})}
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px">
+  ${quotationBarsCard(
+      rows("quotations").filter(q=> mgr ? recordForUsers(q, deptUserSet(state.profile.department), spOfRecord("quotations", q))
+                                        : quoteIsMine(q, uid)),
+      `last 6 months · ${mgr ? "department" : "you"}`)}
+  ${accountStandingCard(accts, mgr ? "department" : "you")}
+  </div>
   <div class="kpis" style="margin-top:14px">
     <div class="kpi accent"><div class="lbl">New active accounts</div><div class="val">${newActive.length}</div>
       <div class="foot">this month</div></div>
