@@ -1696,40 +1696,42 @@ function quotationBarsCard(quotes, subtitle){
     </div>
   </div>`;
 }
-/* Account standing — how the accounts divide across the Account Status
-   stages, as a donut with the count in the middle and a legend beside it. */
-function accountStandingCard(accts, subtitle){
-  const stages = Object.keys(ACCOUNT_STATUS_GUIDE);
-  const palette = ["#5aa9e6","#e8833a","#7bc67e","#e0b84a","#c06c84","#8a8fa8","#4fb3b3","#9b7fd1"];
-  const counts = stages.map(t=>accts.filter(a=>a.type===t).length);
-  const other = accts.length - counts.reduce((a,b)=>a+b,0);   // type not in the guide
-  const items = stages.map((t,i)=>({ t, n:counts[i], c:palette[i%palette.length], e:ACCOUNT_STATUS_GUIDE[t].emoji }));
-  if (other > 0) items.push({ t:"Other", n:other, c:"#6b7280", e:"•" });
+/* A donut with the total in the middle and a legend beside it. */
+function donutCard(title, subtitle, items, unit){
   const total = items.reduce((a,b)=>a+b.n,0);
   let acc = 0;
   const grad = total ? items.filter(i=>i.n>0).map(i=>{
     const from = acc/total*100; acc += i.n; const to = acc/total*100;
     return `${i.c} ${from}% ${to}%`; }).join(", ") : "var(--line) 0 100%";
   return `<div class="card">
-    <div class="card-h"><h3>Account standing</h3><div class="spacer"></div>
+    <div class="card-h"><h3>${esc(title)}</h3><div class="spacer"></div>
       <span class="eyebrow">${esc(subtitle)}</span></div>
     <div style="display:flex;align-items:center;gap:22px;padding:14px 18px 18px;flex-wrap:wrap">
       <div style="position:relative;width:150px;height:150px;border-radius:50%;background:conic-gradient(${grad});flex:none">
         <div style="position:absolute;inset:26px;border-radius:50%;background:var(--card, #0f1d2e);display:flex;flex-direction:column;align-items:center;justify-content:center">
           <div style="font-size:26px;font-weight:700;font-family:var(--mono)">${total}</div>
-          <div style="font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">accounts</div>
+          <div style="font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">${esc(unit)}</div>
         </div>
       </div>
       <div style="flex:1;min-width:160px;display:grid;gap:7px">
         ${items.map(i=>`<div style="display:flex;align-items:center;gap:8px;font-size:12.5px">
           <span style="width:10px;height:10px;border-radius:2px;background:${i.c};flex:none"></span>
-          <span style="flex:1">${i.e} ${esc(i.t)}</span>
+          <span style="flex:1">${i.e ? i.e+" " : ""}${esc(i.t)}</span>
           <span style="font-family:var(--mono)">${i.n}</span>
           <span style="width:40px;text-align:right;color:var(--muted);font-size:11.5px">${total?Math.round(i.n/total*100):0}%</span>
         </div>`).join("")}
       </div>
     </div>
   </div>`;
+}
+const DONUT_COLORS = ["#5aa9e6","#e8833a","#7bc67e","#e0b84a","#c06c84","#8a8fa8","#4fb3b3","#9b7fd1"];
+/* Account standing — how the accounts divide across the Account Status stages. */
+function accountStandingCard(accts, subtitle){
+  const stages = Object.keys(ACCOUNT_STATUS_GUIDE);
+  const items = stages.map((t,i)=>({ t, n:accts.filter(a=>a.type===t).length, c:DONUT_COLORS[i%DONUT_COLORS.length], e:ACCOUNT_STATUS_GUIDE[t].emoji }));
+  const other = accts.length - items.reduce((a,b)=>a+b.n,0);   // type not in the guide
+  if (other > 0) items.push({ t:"Other", n:other, c:"#6b7280", e:"•" });
+  return donutCard("Account standing", subtitle, items, "accounts");
 }
 function chartCard(title, subtitle, points, opts){
   return `<div class="card">
@@ -3398,87 +3400,104 @@ function myQuotationSnapshot(scope){
    same as picking it from the workspace switcher would. */
 function viewAdminOverview(){
   const depts = ["Sales","Business Development","Marketing"];
-  const deals = rows("deals"), leads = rows("leads");
+  const deals = rows("deals"), leads = rows("leads"), accounts = rows("accounts");
   const inquiries = seen("inquiries"), quotes = seen("quotations"), costing = seen("costing");
-  const ms = monthStart();
-  const wonAll = wonThisMonth(deals);
+  const per = state.filters.dashboardPeriod || "all";
+  const ms = periodStart(per);
+  const inPer = x => { const d = toDate(x); return !!d && d >= ms; };
+  // Which department a piece of work belongs to: the Sales Person it is
+  // raised for (Sales Operations raise quotations for every department), and
+  // only when that can't be told, the department it was recorded under.
+  const deptOf = (col, d)=>{
+    const sp = spOfRecord(col, d);
+    if (sp) for (const u of state.users.values()) if (spMatchesUser(sp, u) && u.department) return u.department;
+    return effectiveDept(d);
+  };
+
+  const wonAll = deals.filter(d=>d.stage==="Won" && inPer(d.closedAt||d.updatedAt));
   const wonAllVal = wonAll.reduce((s,d)=>s+Number(d.value||0),0);
   const openAll = deals.filter(d=>OPEN_STAGES.includes(d.stage));
   const pipelineAll = openAll.reduce((s,d)=>s+Number(d.value||0),0);
-  const leadsMonth = leads.filter(l=>toDate(l.createdAt) >= ms);
+  const leadsPer = leads.filter(l=>inPer(l.createdAt));
   const overdueAll = rows("activities").filter(a=>a.status!=="Completed"
     && daysUntil(a.dueDate)!==null && daysUntil(a.dueDate)<0);
 
-  // The Inquiry → Costing → Quotation pipeline — Sales/Procurement's
-  // primary workflow, entirely separate from the Deals/Leads funnel above
-  // (a Quotation being Approved does sync its linked Deal to Won, so these
-  // two trends are kept as separate charts rather than summed together,
-  // which would double-count that overlap).
   const openInquiries = inquiries.filter(i=>i.status==="Open");
   const pendingQuotes = quotes.filter(q=>["Sent","Viewed"].includes(q.status));
-  const wonQuotesMonth = quotes.filter(q=>q.status==="Approved" && toDate(q.approvedAt) >= ms);
-  const wonQuoteVal = wonQuotesMonth.reduce((s,q)=>s+Number(q.total||0),0);
+  const pendingQuoteVal = pendingQuotes.reduce((s,q)=>s+Number(q.total||0),0);
+  const wonQuotes = quotes.filter(q=>q.status==="Approved" && inPer(q.approvedAt));
+  const wonQuoteVal = wonQuotes.reduce((s,q)=>s+Number(q.total||0),0);
   const pendingCosting = costing.filter(c=>c.status==="Submitted for Approval");
 
   const byDept = depts.map(dept=>{
     const dDeals = deals.filter(d=>effectiveDept(d)===dept);
     const dOpen = dDeals.filter(d=>OPEN_STAGES.includes(d.stage));
-    const dWon = wonThisMonth(dDeals);
-    const dLeads = leads.filter(l=>effectiveDept(l)===dept);
-    const dInquiries = inquiries.filter(i=>effectiveDept(i)===dept);
-    const dQuotes = quotes.filter(q=>effectiveDept(q)===dept);
-    const dPendingQuotes = dQuotes.filter(q=>["Sent","Viewed"].includes(q.status));
-    const dWonQuotes = dQuotes.filter(q=>q.status==="Approved" && toDate(q.approvedAt) >= ms);
-    const headcount = Array.from(state.users.values()).filter(u=>u.department===dept && u.active!==false).length;
+    const dWon = dDeals.filter(d=>d.stage==="Won" && inPer(d.closedAt||d.updatedAt));
+    const dQuotes = quotes.filter(q=>deptOf("quotations",q)===dept);
+    const dWonQuotes = dQuotes.filter(q=>q.status==="Approved" && inPer(q.approvedAt));
     return {
       dept,
       wonVal: dWon.reduce((s,d)=>s+Number(d.value||0),0), wonCount: dWon.length,
       pipeline: dOpen.reduce((s,d)=>s+Number(d.value||0),0), openCount: dOpen.length,
-      leadsCount: dLeads.length, headcount,
-      openInquiries: dInquiries.filter(i=>i.status==="Open").length,
-      pendingQuotes: dPendingQuotes.length,
+      leadsCount: leads.filter(l=>effectiveDept(l)===dept).length,
+      headcount: Array.from(state.users.values()).filter(u=>u.department===dept && u.active!==false).length,
+      openInquiries: inquiries.filter(i=>i.status==="Open" && deptOf("inquiries",i)===dept).length,
+      pendingQuotes: dQuotes.filter(q=>["Sent","Viewed"].includes(q.status)).length,
       wonQuoteVal: dWonQuotes.reduce((s,q)=>s+Number(q.total||0),0), wonQuoteCount: dWonQuotes.length
     };
   });
 
-  const dealsTrend = lastMonths(6).map(m=>({
-    label: m.label,
-    value: deals.filter(d=>d.stage==="Won" && toDate(d.closedAt||d.updatedAt)>=m.from && toDate(d.closedAt||d.updatedAt)<m.to)
-                .reduce((s,d)=>s+Number(d.value||0),0)
-  }));
-  const quoteTrend = lastMonths(6).map(m=>({
-    label: m.label,
-    value: quotes.filter(q=>q.status==="Approved" && toDate(q.approvedAt)>=m.from && toDate(q.approvedAt)<m.to)
-                 .reduce((s,q)=>s+Number(q.total||0),0)
-  }));
+  // Quotation status mix, company-wide (every quotation that exists)
+  const QSTAT = ["Draft","Sent","Viewed","Approved","Declined","Expired"];
+  const statusItems = QSTAT.map((t,i)=>({ t, n:quotes.filter(q=>q.status===t).length, c:DONUT_COLORS[i] }));
+  const otherQ = quotes.length - statusItems.reduce((a,b)=>a+b.n,0);
+  if (otherQ > 0) statusItems.push({ t:"Other", n:otherQ, c:"#6b7280" });
+  // Won quotation value by department, for the chosen period
+  const maxWon = Math.max(...byDept.map(d=>d.wonQuoteVal), 1);
 
+  const PT = PER_TITLE[per];
   return `
-  <div class="eyebrow" style="margin-bottom:8px">Company-wide overview</div>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
+    <div class="eyebrow">Company-wide overview</div><div class="spacer"></div>
+    <span class="eyebrow">${esc(dashPeriodLabel(per))}</span>
+    <div style="display:flex;gap:4px">${Object.entries(PERIODS).map(([k,l])=>
+      `<button class="btn sm ${per===k?"pri":""}" data-dash-period="${k}">${l}</button>`).join("")}</div>
+  </div>
   <div class="kpis">
-    <div class="kpi accent"><div class="lbl">Deals won this month</div><div class="val mono">${shortMoney(wonAllVal)}</div>
+    <div class="kpi accent"><div class="lbl">Deals won ${PT}</div><div class="val mono">${shortMoney(wonAllVal)}</div>
       <div class="foot">${wonAll.length} deal${wonAll.length===1?"":"s"} across every department</div></div>
     <div class="kpi"><div class="lbl">Open pipeline</div><div class="val mono">${shortMoney(pipelineAll)}</div>
       <div class="foot">${openAll.length} open deals</div></div>
-    <div class="kpi"><div class="lbl">Leads this month</div><div class="val">${leadsMonth.length}</div>
-      <div class="foot">${leads.length} all time</div></div>
+    <div class="kpi"><div class="lbl">Leads ${PT}</div><div class="val">${leadsPer.length}</div>
+      <div class="foot">${leads.length} in total</div></div>
     <div class="kpi ${overdueAll.length?"bad":""}"><div class="lbl">Overdue follow-ups</div>
       <div class="val">${overdueAll.length}</div><div class="foot">across every department</div></div>
   </div>
   <div class="eyebrow" style="margin:16px 0 8px">Inquiry → Costing → Quotation</div>
   <div class="kpis">
-    <div class="kpi accent"><div class="lbl">Quotations won this month</div><div class="val mono">${shortMoney(wonQuoteVal)}</div>
-      <div class="foot">${wonQuotesMonth.length} approved</div></div>
+    <div class="kpi accent"><div class="lbl">Quotations won ${PT}</div><div class="val mono">${shortMoney(wonQuoteVal)}</div>
+      <div class="foot">${wonQuotes.length} approved</div></div>
     <div class="kpi ${pendingQuotes.length?"warn":""}"><div class="lbl">Pending quotations</div><div class="val">${pendingQuotes.length}</div>
-      <div class="foot">sent, awaiting a decision</div></div>
+      <div class="foot">${shortMoney(pendingQuoteVal)} awaiting a decision</div></div>
     <div class="kpi"><div class="lbl">Open inquiries</div><div class="val">${openInquiries.length}</div>
       <div class="foot">awaiting a first look</div></div>
     <div class="kpi ${pendingCosting.length?"warn":""}"><div class="lbl">Costing pending approval</div><div class="val">${pendingCosting.length}</div>
       <div class="foot">across every department</div></div>
   </div>
 
-  <div class="grid" style="grid-template-columns:1fr 1fr">
-    ${chartCard("Deals revenue trend", "won deals · last 6 months, all departments", dealsTrend)}
-    ${chartCard("Quotations revenue trend", "approved quotations · last 6 months, all departments", quoteTrend, {color:"var(--info)"})}
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;margin-top:14px">
+    ${quotationBarsCard(quotes, "last 6 months · all departments")}
+    ${accountStandingCard(accounts, "all departments")}
+    ${donutCard("Quotations by status", "all quotations · all departments", statusItems, "quotations")}
+    <div class="card">
+      <div class="card-h"><h3>Quotations won by department</h3><div class="spacer"></div>
+        <span class="eyebrow">${esc(dashPeriodLabel(per))}</span></div>
+      <div class="bars" style="padding:14px 18px 18px">
+        ${byDept.map(d=>`<div class="bar-row"><div class="nm">${esc(d.dept)}</div>
+          <div class="bar-track"><div class="bar-fill info" style="width:${d.wonQuoteVal/maxWon*100}%"></div></div>
+          <div class="fig mono" style="white-space:nowrap">${shortMoney(d.wonQuoteVal)} · ${d.wonQuoteCount}</div></div>`).join("")}
+      </div>
+    </div>
   </div>
 
   <div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
@@ -3488,11 +3507,11 @@ function viewAdminOverview(){
         <button class="btn sm" data-open-dept="${esc(d.dept)}">Open</button></div>
       <div class="kpis" style="grid-template-columns:1fr 1fr">
         <div class="kpi accent"><div class="lbl">Deals won</div><div class="val mono">${shortMoney(d.wonVal)}</div>
-          <div class="foot">${d.wonCount} this month</div></div>
+          <div class="foot">${d.wonCount} ${PT.toLowerCase()}</div></div>
         <div class="kpi"><div class="lbl">Open pipeline</div><div class="val mono">${shortMoney(d.pipeline)}</div>
           <div class="foot">${d.openCount} open</div></div>
         <div class="kpi accent"><div class="lbl">Quotes won</div><div class="val mono">${shortMoney(d.wonQuoteVal)}</div>
-          <div class="foot">${d.wonQuoteCount} this month</div></div>
+          <div class="foot">${d.wonQuoteCount} ${PT.toLowerCase()}</div></div>
         <div class="kpi ${d.pendingQuotes?"warn":""}"><div class="lbl">Pending quotes</div><div class="val">${d.pendingQuotes}</div>
           <div class="foot">${d.openInquiries} open inquir${d.openInquiries===1?"y":"ies"}</div></div>
       </div>
