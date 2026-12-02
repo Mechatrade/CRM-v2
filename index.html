@@ -3463,6 +3463,24 @@ function viewAdminOverview(){
   const maxWon = Math.max(...byDept.map(d=>d.wonQuoteVal), 1);
 
   const PT = PER_TITLE[per];
+
+  // What is behind each card: number, a line of detail, and the value.
+  const custOf = q => state.data.accounts.get(q.accountId)?.name || state.data.leads.get(q.leadId)?.name
+                      || recordTitle("accounts", q.accountId) || "";
+  const spLine = (col,d)=> spOfRecord(col,d) || userName(d.ownerId||d.createdBy) || "";
+  const qRow = q => ({ no:q.quoteNo||"—", info:[custOf(q), spLine("quotations",q), q.status].filter(Boolean).join(" · "), val:Number(q.total||0) });
+  window.__adminSum = {
+    dealsWon: { title:"Deals won "+PT, rows: wonAll.map(d=>({ no:titleOf("deals",d), info:[effectiveDept(d), d.stage].filter(Boolean).join(" · "), val:Number(d.value||0) })) },
+    pipeline: { title:"Open pipeline", rows: openAll.map(d=>({ no:titleOf("deals",d), info:[effectiveDept(d), d.stage].filter(Boolean).join(" · "), val:Number(d.value||0) })) },
+    leads:    { title:"Leads "+PT, rows: leadsPer.map(l=>({ no:titleOf("leads",l), info:[effectiveDept(l), l.status].filter(Boolean).join(" · "), val:null })) },
+    overdue:  { title:"Overdue follow-ups", rows: overdueAll.map(a=>({ no:titleOf("activities",a), info:["due "+(a.dueDate||"—"), userName(a.ownerId)].filter(Boolean).join(" · "), val:null })) },
+    qWon:     { title:"Quotations won "+PT, rows: wonQuotes.map(qRow) },
+    qPending: { title:"Pending quotations", rows: pendingQuotes.map(qRow) },
+    inquiries:{ title:"Open inquiries", rows: openInquiries.map(i=>({ no:i.controlNo||"—", info:[i.subject, spLine("inquiries",i)].filter(Boolean).join(" · "), val:null })) },
+    costing:  { title:"Costing pending approval", rows: pendingCosting.map(c=>({ no:c.controlNo||"—", info:[c.supplierName, spLine("costing",c)].filter(Boolean).join(" · "), val:Number(c.quotedPrice||c.sellingPrice||0) })) }
+  };
+  const sumAttr = k => `data-sum="${k}" style="cursor:pointer" title="Click to see the list"`;
+
   return `
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px">
     <div class="eyebrow">Company-wide overview</div><div class="spacer"></div>
@@ -3471,24 +3489,24 @@ function viewAdminOverview(){
       `<button class="btn sm ${per===k?"pri":""}" data-dash-period="${k}">${l}</button>`).join("")}</div>
   </div>
   <div class="kpis">
-    <div class="kpi accent"><div class="lbl">Deals won ${PT}</div><div class="val mono">${shortMoney(wonAllVal)}</div>
+    <div class="kpi accent" ${sumAttr("dealsWon")}><div class="lbl">Deals won ${PT}</div><div class="val mono">${shortMoney(wonAllVal)}</div>
       <div class="foot">${wonAll.length} deal${wonAll.length===1?"":"s"} across every department</div></div>
-    <div class="kpi"><div class="lbl">Open pipeline</div><div class="val mono">${shortMoney(pipelineAll)}</div>
+    <div class="kpi" ${sumAttr("pipeline")}><div class="lbl">Open pipeline</div><div class="val mono">${shortMoney(pipelineAll)}</div>
       <div class="foot">${openAll.length} open deals</div></div>
-    <div class="kpi"><div class="lbl">Leads ${PT}</div><div class="val">${leadsPer.length}</div>
+    <div class="kpi" ${sumAttr("leads")}><div class="lbl">Leads ${PT}</div><div class="val">${leadsPer.length}</div>
       <div class="foot">${leads.length} in total</div></div>
-    <div class="kpi ${overdueAll.length?"bad":""}"><div class="lbl">Overdue follow-ups</div>
+    <div class="kpi ${overdueAll.length?"bad":""}" ${sumAttr("overdue")}><div class="lbl">Overdue follow-ups</div>
       <div class="val">${overdueAll.length}</div><div class="foot">across every department</div></div>
   </div>
   <div class="eyebrow" style="margin:16px 0 8px">Inquiry → Costing → Quotation</div>
   <div class="kpis">
-    <div class="kpi accent"><div class="lbl">Quotations won ${PT}</div><div class="val mono">${shortMoney(wonQuoteVal)}</div>
+    <div class="kpi accent" ${sumAttr("qWon")}><div class="lbl">Quotations won ${PT}</div><div class="val mono">${shortMoney(wonQuoteVal)}</div>
       <div class="foot">${wonQuotes.length} approved</div></div>
-    <div class="kpi ${pendingQuotes.length?"warn":""}"><div class="lbl">Pending quotations</div><div class="val">${pendingQuotes.length}</div>
+    <div class="kpi ${pendingQuotes.length?"warn":""}" ${sumAttr("qPending")}><div class="lbl">Pending quotations</div><div class="val">${pendingQuotes.length}</div>
       <div class="foot">${shortMoney(pendingQuoteVal)} awaiting a decision</div></div>
-    <div class="kpi"><div class="lbl">Open inquiries</div><div class="val">${openInquiries.length}</div>
+    <div class="kpi" ${sumAttr("inquiries")}><div class="lbl">Open inquiries</div><div class="val">${openInquiries.length}</div>
       <div class="foot">awaiting a first look</div></div>
-    <div class="kpi ${pendingCosting.length?"warn":""}"><div class="lbl">Costing pending approval</div><div class="val">${pendingCosting.length}</div>
+    <div class="kpi ${pendingCosting.length?"warn":""}" ${sumAttr("costing")}><div class="lbl">Costing pending approval</div><div class="val">${pendingCosting.length}</div>
       <div class="foot">across every department</div></div>
   </div>
 
@@ -6185,6 +6203,7 @@ function wireView(){
     const f = state.filters[state.route]; if (f) f.since = undefined;
     render();
   });
+  v.querySelectorAll("[data-sum]").forEach(el=> el.onclick = ()=> showAdminSummary(el.dataset.sum));
   v.querySelectorAll("[data-dash-period]").forEach(el=> el.onclick = ()=>{
     state.filters.dashboardPeriod = el.dataset.dashPeriod; render();
   });
@@ -6648,6 +6667,22 @@ async function saveSettings(){
    half-typed quotation that way. Closing is deliberate: the ×, Cancel, or
    Escape, and if anything has been typed, Escape asks first. */
 let modalDirty = false;
+function showAdminSummary(key){
+  const sm = window.__adminSum?.[key]; if (!sm) return;
+  const rowsHtml = sm.rows.map(r=>`<tr>
+      <td style="padding:8px 6px;font-weight:600;white-space:nowrap">${esc(r.no)}</td>
+      <td style="padding:8px 6px;color:var(--muted);font-size:12.5px">${esc(r.info||"")}</td>
+      <td style="padding:8px 6px;text-align:right;font-family:var(--mono);white-space:nowrap">${r.val==null ? "" : money(r.val)}</td></tr>`).join("");
+  const hasVal = sm.rows.some(r=>r.val!=null);
+  const total = sm.rows.reduce((t,r)=>t+Number(r.val||0),0);
+  modal(`<div class="modal-h"><h3>${esc(sm.title)}</h3><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="modal-b">
+      ${sm.rows.length ? `<table class="items" style="width:100%"><tbody>${rowsHtml}</tbody>
+        ${hasVal ? `<tfoot><tr><td style="padding:10px 6px;font-weight:700">${sm.rows.length} total</td><td></td>
+          <td style="padding:10px 6px;text-align:right;font-family:var(--mono);font-weight:700">${money(total)}</td></tr></tfoot>` : ""}</table>`
+      : `<div class="empty"><strong>Nothing here</strong>No records for this card.</div>`}
+    </div>`, true);
+}
 function modal(html, wide){
   const root = $("#modal-root");
   root.innerHTML = `<div class="scrim"><div class="modal${wide?" wide":""}">${html}</div></div>`;
