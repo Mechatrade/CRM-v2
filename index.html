@@ -3254,14 +3254,18 @@ function quoteFollowUp(days){
 /* Quotations grouped by the Sales Person (and their ID) they were raised for.
    Sales Operations Specialists generate quotations for every department, so
    this shows where their work is going, person by person. */
-function salesPersonQuotesPanel(quotes, title, sub){
+function salesPersonQuotesPanel(quotes, title, sub, opts={}){
   const g = new Map();
   quotes.forEach(q=>{
     const acct = state.data.accounts.get(q.accountId);
-    const name = quoteSalesPerson(q, acct) || "";
+    let name = quoteSalesPerson(q, acct) || "";
+    // company-wide view: with no Sales Person set, the quotation's owner is
+    // the person it is effectively for, so they still get counted
+    if (!name && opts.fallbackOwner) name = userName(q.ownerId || q.createdBy) || "";
     const key = name.toLowerCase();
-    const o = g.get(key) || { name, n:0, pending:0, won:0, lost:0, value:0 };
+    const o = g.get(key) || { name, n:0, pending:0, won:0, lost:0, value:0, byOps:0 };
     o.n++; o.value += Number(q.total||0);
+    if (state.users.get(q.createdBy||q.ownerId)?.role === "sales_operations_specialist") o.byOps++;
     if (["Sent","Viewed"].includes(q.status)) o.pending++;
     if (q.status==="Approved") o.won++;
     if (q.status==="Declined") o.lost++;
@@ -3274,12 +3278,15 @@ function salesPersonQuotesPanel(quotes, title, sub){
       <span class="eyebrow">${esc(sub)}</span></div>
     ${list.length ? `<div class="tbl-wrap"><table>
       <thead><tr><th>Sales Person</th><th>ID</th><th class="num">Quotations</th><th class="num">Pending</th>
-        <th class="num">Approved</th><th class="num">Declined</th><th class="num">Total value</th></tr></thead>
+        <th class="num">Approved</th><th class="num">Declined</th>${opts.showOps?`<th class="num">By Sales Ops</th>`:""}<th class="num">Total value</th></tr></thead>
       <tbody>${list.map(o=>`<tr>
         <td><strong>${esc(o.name || "No Sales Person set")}</strong></td>
-        <td class="mono" style="font-size:12px">${esc(salesPersonId(o.name) || "—")}</td>
+        <td class="mono" style="font-size:12px">${esc(salesPersonId(o.name)
+            || Array.from(state.users.values()).find(u=>String(u.displayName||"").trim().toLowerCase()===o.name.trim().toLowerCase())?.loginName
+            || "—")}</td>
         <td class="num">${o.n}</td><td class="num">${o.pending}</td>
         <td class="num">${o.won}</td><td class="num">${o.lost}</td>
+        ${opts.showOps?`<td class="num">${o.byOps}</td>`:""}
         <td class="num">${money(o.value)}</td></tr>`).join("")}</tbody>
     </table></div>` : `<div class="empty"><strong>No quotations yet</strong>Quotations you raise will be listed here per Sales Person.</div>`}
   </div>`;
@@ -3521,8 +3528,8 @@ function viewAdminOverview(){
       </div>
     </div>`).join("")}
   </div>
-  ${salesPersonQuotesPanel(quotes.filter(q=>state.users.get(q.createdBy||q.ownerId)?.role==="sales_operations_specialist"),
-      "Sales Operations quotations by Sales Person", "raised by Sales Operations Specialists · by Sales Person ID")}`;
+  ${salesPersonQuotesPanel(quotes, "Quotations by Sales Person",
+      "every quotation, all departments · by Sales Person ID", { fallbackOwner:true, showOps:true })}`;
 }
 
 function teamSnapshot(){
